@@ -28,6 +28,11 @@ The API returns counts only and refuses groups under 10. The brief asked only fo
 - Shifted birth dates are kept and ages over 89 are not grouped.
 - Non-numeric observations are left out of the output.
 
+## Left out, and why
+- Differential privacy and query budgets: too much to build and test properly in 24 hours.
+- Login and a web UI: the brief scores data correctness, privacy and code, not interface.
+- An LLM in the pipeline: cleaning rules should give the same result on every run.
+
 ## AI log
 - Used AI for: planning, pipeline, API and test code, and these notes.
 - The differencing guard was suggested by AI, building on the brief's question about combined queries.
