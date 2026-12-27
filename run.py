@@ -1,8 +1,8 @@
 """Usage: python run.py --data <folder>"""
-import argparse, secrets
+import argparse, csv, secrets
 from pathlib import Path
 import duckdb
-from clean import clean
+from clean import InputError, clean, report, validate
 from privacy import publish
 
 QUESTION = """
@@ -28,14 +28,20 @@ def main():
     ap.add_argument("--out", default="out/clean.duckdb")
     args = ap.parse_args()
     out = Path(args.out)
+    try:
+        validate(args.data)  # before the old output is removed
+    except InputError as e:
+        raise SystemExit(f"Input error: {e}")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.unlink(missing_ok=True)
     con = duckdb.connect()  # raw data with names stays in memory
     clean(con, args.data)
     publish(con, salt(), out)
-    for row in con.execute("""SELECT table_name, action, reason, count(*) FROM audit
-                              GROUP BY ALL ORDER BY ALL""").fetchall():
-        print(*row, sep=" | ")
+    rows = report(con)
+    with (out.parent / "rule_report.csv").open("w", newline="") as f:
+        csv.writer(f).writerows([("table", "action", "rule", "rows"), *rows])
+    for row in rows:
+        print(f"{row[0]:<13} {row[1]:<9} {row[2]:<28} {row[3]:>7}")
     n = con.execute(QUESTION).fetchone()[0]
     print("Research answer:", n if n >= 10 else "suppressed (<10)")
 

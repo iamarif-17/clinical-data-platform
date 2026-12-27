@@ -1,4 +1,5 @@
 """Load raw CSVs, log every removed or changed row, keep the good ones."""
+import csv
 from pathlib import Path
 
 DATE_COLS = {"patients": "BIRTHDATE", "conditions": "START",
@@ -7,6 +8,46 @@ REQUIRED = {"patients": ["Id", "BIRTHDATE"],
             "conditions": ["START", "PATIENT", "CODE"],
             "medications": ["START", "PATIENT", "CODE", "DESCRIPTION"],
             "observations": ["DATE", "PATIENT", "CODE", "VALUE"]}
+
+USED = {"patients": "Id BIRTHDATE DEATHDATE SSN DRIVERS PASSPORT FIRST LAST ADDRESS CITY ZIP GENDER",
+        "conditions": "START STOP PATIENT CODE DESCRIPTION",
+        "medications": "START STOP PATIENT CODE DESCRIPTION",
+        "observations": "DATE PATIENT CODE DESCRIPTION VALUE UNITS TYPE"}
+BASE = ["malformed_line", "duplicate_row", "invalid_date", "future_date"]
+RULES = [(t, "rejected", r) for t, cols in REQUIRED.items()
+         for r in BASE + [f"blank_{c.lower()}" for c in cols]]
+RULES += [("patients", "rejected", "conflicting_patient_id"),
+          ("patients", "fixed", "invalid_death_blanked")]
+RULES += [(t, "rejected", r) for t in ["conditions", "medications", "observations"]
+          for r in ["unknown_patient", "before_birth"]]
+RULES += [(t, "fixed", "invalid_stop_blanked") for t in ["conditions", "medications"]]
+RULES += [("observations", "fixed", r) for r in ["unit_label_standardised", "hba1c_converted_to_percent"]]
+RULES += [("observations", "rejected", r) for r in ["non_numeric_value", "wrong_unit", "implausible_hba1c"]]
+
+class InputError(Exception):
+    """The data folder is not usable. The message says why."""
+
+def validate(folder):
+    """Fail early, with every problem listed, before any data is loaded."""
+    problems = []
+    for table, cols in USED.items():
+        path = Path(folder) / f"{table}.csv"
+        if not path.is_file():
+            problems.append(f"missing file: {path.name}")
+            continue
+        with path.open(newline="", encoding="utf-8-sig", errors="replace") as f:
+            header = next(csv.reader(f), [])
+        missing = [c for c in cols.split() if c not in header]
+        if missing:
+            problems.append(f"{path.name} is missing columns: {', '.join(missing)}")
+    if problems:
+        raise InputError("; ".join(problems))
+
+def report(con):
+    """Rows affected by every rule, including rules that matched nothing."""
+    found = {(t, a, r): n for t, a, r, n in con.execute(
+        "SELECT table_name, action, reason, count(*) FROM audit GROUP BY ALL").fetchall()}
+    return [(*rule, found.get(rule, 0)) for rule in sorted(set(RULES) | set(found))]
 
 def day(col):
     """Calendar date exactly as written (no timezone conversion)."""
@@ -18,6 +59,10 @@ def load(con, folder, table):
     con.execute(f"""CREATE TABLE raw_{table} AS SELECT row_number() OVER () AS rn, *
         FROM read_csv('{path}', header=true, delim=',', quote='"',
                       all_varchar=true, store_rejects=true)""")
+    # Stray spaces would break joins and code matches; blank-only values become NULL.
+    for col in USED[table].split():
+        con.execute(f'UPDATE raw_{table} SET "{col}" = nullif(trim("{col}"), \'\') '
+                    f'WHERE "{col}" IS DISTINCT FROM nullif(trim("{col}"), \'\')')
 
 def filter_table(con, table, rules):
     """rules: ordered (reason, sql_condition). First match rejects the row."""
@@ -39,6 +84,7 @@ def base_rules(con, table):
     return rules
 
 def clean(con, folder):
+    validate(folder)
     con.execute("CREATE TABLE audit(table_name VARCHAR, row_num BIGINT, action VARCHAR, reason VARCHAR)")
     for table in DATE_COLS:
         load(con, folder, table)
@@ -50,6 +96,11 @@ def clean(con, folder):
     con.execute("""CREATE TABLE d_id AS SELECT rn FROM raw_patients
         QUALIFY row_number() OVER (PARTITION BY Id ORDER BY rn) > 1""")
     filter_table(con, "patients", rules + [("conflicting_patient_id", "rn IN (SELECT rn FROM d_id)")])
+
+    bad = f"""DEATHDATE IS NOT NULL AND (({day('DEATHDATE')}) IS NULL
+              OR ({day('DEATHDATE')}) < ({day('BIRTHDATE')}))"""
+    con.execute(f"INSERT INTO audit SELECT 'patients', rn, 'fixed', 'invalid_death_blanked' FROM ok_patients WHERE {bad}")
+    con.execute(f"UPDATE ok_patients SET DEATHDATE = NULL WHERE {bad}")
 
     for table in ["conditions", "medications", "observations"]:
         date = day(DATE_COLS[table])
