@@ -15,3 +15,5 @@ Turns four raw clinical CSVs into a de-identified dataset that answers count que
 - `privacy.py`: tokens, date shifting, output database
 - `run.py`: one-command pipeline and research question
 - `api.py`: counts with privacy guards
+- `check.py`: independent cross-check of the answer
+- `tests/`: bad-input and privacy tests
