@@ -1,0 +1,5 @@
+.salt
+out/
+coherent-clinical-data-csv/
+*.csv
+__pycache__/
