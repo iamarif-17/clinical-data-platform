@@ -5,9 +5,11 @@ def token(salt, prefix, expr):
     return f"'{prefix}-' || left(sha256('{salt}|{prefix}|' || {expr}), 16)"
 
 def generic(col):
-    """Drop brand, duration prefix and strength: 'lisinopril 10 MG Oral Tablet' -> 'lisinopril'."""
-    s = f"regexp_replace(lower({col}), '\\s*\\[.*?\\]|^\\d+ hr ', '', 'g')"
-    return f"trim(regexp_replace({s}, '\\s+[\\d.]+\\s*(mg|mcg|ml|unt|meq|actuat|g|%).*$', ''))"
+    """Drop brand, duration prefix and strength from each ingredient of a drug name."""
+    part = "trim(regexp_replace(regexp_replace(x, '^\\d+ hr ', ''), " \
+           "'\\s+[\\d.]+\\s*(mg|mcg|ml|unt|meq|actuat|g|%).*$', ''))"
+    name = f"regexp_replace(lower({col}), '\\s*\\[.*?\\]', '', 'g')"
+    return f"array_to_string(list_transform(string_split({name}, ' / '), lambda x: {part}), ' / ')"
 
 def publish(con, salt, out):
     con.execute(f"ATTACH '{out}' AS safe")
