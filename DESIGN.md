@@ -12,6 +12,11 @@ Research answer: **66**, matched by a separate pandas script on the raw files.
 | Lab unit labels standardised (values unchanged) | 27,443 |
 | Medication STOP before START or invalid: STOP blanked, row kept | 70 |
 
+## Cleaning rules
+- Rejected and logged: malformed lines, exact duplicates, blank required fields, invalid or future dates, unknown patient, record before birth, conflicting patient ID, non-numeric value, wrong unit, HbA1c outside 2 to 25.
+- Fixed and logged: impossible STOP or death date blanked, HbA1c in mmol/mol converted to %, reviewed unit labels standardised. Drug names are reduced to generic ingredients.
+- A blank STOP means ongoing and is kept. Rules not listed in the table above affected 0 rows.
+
 ## Decisions
 - Dates are used as written, with no timezone conversion.
 - Names, address and ID numbers become salted hash tokens. The salt stays local.
